@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ar" dir="ltr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mhamad Bash</title>
+  <style>
+    :root {
+      --bg: radial-gradient(1200px 600px at 20% 10%, #1e293b 0%, #0b1220 60%, #070c17 100%);
+      --text: #e6edf3;
+      --accent: #ECB65C;
+      --accent-2: #E42E2B;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* نخلي الصفحة تمتد وتسمح بالسكرول، مع سنتر رأسي */
+    html, body { min-height: 100%; }
+    body {
+      min-height: 100svh;           /* أفضل للموبايل من 100vh */
+      display: flex;                /* سنتر رأسي وأفقي */
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, "Noto Sans";
+      color: var(--text);
+      padding: 16px;                /* مسافة داخلية عامة */
+    }
+
+    .shell {
+      width: min(100%, 1000px);
+      margin-inline: auto;
+      margin-block: 24px;           /* مسافة فوق/تحت لو المحتوى أقصر من الشاشة */
+      border-radius: 20px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02));
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      overflow: hidden; position: relative;
+    }
+
+    /* السلايدر يفضل يتحكم في ارتفاعه ديناميكيًا حسب الصورة */
+    .slider {
+      position: relative;
+      overflow: hidden;
+      width: 100%;
+      background: #000;
+      touch-action: pan-y; /* اسمح بسكرول رأسي + سوايب أفقي */
+    }
+
+    .progress { position: absolute; top: 0; left: 0; height: 3px; width: 100%; background: rgba(255,255,255,0.08); z-index: 2; }
+    .bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+
+    .slides {
+      display: flex; gap: 0;
+      height: 100%;
+      transition: transform 420ms cubic-bezier(.2,.7,.2,1);
+      will-change: transform;
+      direction: ltr;
+      position: relative;
+      z-index: 1;
+    }
+
+    figure.slide { margin: 0; flex: 0 0 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+
+    .slide img {
+      width: 100%;
+      max-height: 85svh;  /* يراعي شريط العنوان بالموبايل */
+      object-fit: contain;
+      object-position: center;
+      display: block;
+      background: #000;
+    }
+
+    @media (max-width: 640px) {
+      .slide img { max-height: 85svh; }
+    }
+
+    .dots { position: absolute; bottom: 12px; left: 50%; translate: -50% 0; display: flex; gap: 8px; z-index: 3; }
+    .dot  { width: 9px; height: 9px; border-radius: 999px; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.45); cursor: pointer; }
+    .dot[aria-current="true"] { background: linear-gradient(90deg,var(--accent),var(--accent-2)); border-color: transparent; transform: scale(1.15); }
+
+    .tap {
+      position: absolute; top: 0; bottom: 0; width: 50%;
+      background: transparent; border: 0; padding: 0; margin: 0;
+      cursor: pointer;
+      z-index: 2;
+    }
+    .tap:focus { outline: none; }
+    .tap-prev { left: 0; }
+    .tap-next { right: 0; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="slider" id="slider">
+      <div class="progress"><div class="bar" id="bar"></div></div>
+
+      <div class="slides" id="slides">
+        <figure class="slide"><img src="1.jpg" alt="صورة 1" /></figure>
+        <figure class="slide"><img src="2.jpg" alt="صورة 2" /></figure>
+        <figure class="slide"><img src="3.jpg" alt="صورة 3" /></figure>
+        <figure class="slide"><img src="4.jpg" alt="صورة 4" /></figure>
+        <figure class="slide"><img src="5.jpg" alt="صورة 5" /></figure>
+      </div>
+
+      <button class="tap tap-prev" id="tap-prev" aria-label="السابق"></button>
+      <button class="tap tap-next" id="tap-next" aria-label="التالي"></button>
+
+      <div class="dots" id="dots"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const slider = document.getElementById('slider');
+      const track  = document.getElementById('slides');
+      const dots   = document.getElementById('dots');
+      const tapPrev= document.getElementById('tap-prev');
+      const tapNext= document.getElementById('tap-next');
+      const slides = Array.from(track.children);
+
+      let index = 0;
+      let allowClick = true;
+
+      slides.forEach((_, i) => {
+        const dot = document.createElement('button');
+        dot.className = 'dot';
+        dot.type = 'button';
+        dot.setAttribute('aria-label', `الشريحة ${i+1}`);
+        dot.addEventListener('click', (e) => { e.stopPropagation(); goTo(i); });
+        dots.appendChild(dot);
+      });
+
+      function resizeSliderToImage() {
+        const img = slides[index].querySelector('img');
+        if (!img) return;
+        const { naturalWidth: nw, naturalHeight: nh } = img;
+        if (!nw || !nh) return;
+        const w = slider.clientWidth;
+        const h = nh * (w / nw);
+        const isPhone = window.matchMedia('(max-width: 640px)').matches;
+        const targetH = isPhone ? Math.min(h, window.innerHeight * 0.85) : h;
+        slider.style.height = targetH + 'px';
+      }
+
+      function update() {
+        const w = slider.clientWidth;
+        track.style.transform = `translate3d(${-index * w}px,0,0)`;
+        dots.querySelectorAll('.dot').forEach((d,i)=> d.setAttribute('aria-current', i===index?'true':'false'));
+        resizeSliderToImage();
+      }
+
+      slides.forEach((slide, i) => {
+        const img = slide.querySelector('img');
+        if (img) img.addEventListener('load', () => { if (i===index) resizeSliderToImage(); });
+      });
+
+      function goTo(i){ index = (i + slides.length) % slides.length; update(); }
+      const next = () => goTo(index+1);
+      const prev = () => goTo(index-1);
+
+      tapNext.addEventListener('click', () => { if (allowClick) next(); });
+      tapPrev.addEventListener('click', () => { if (allowClick) prev(); });
+
+      window.addEventListener('resize', update);
+
+      // سحب/سوايب
+      let startX=0, dx=0, dragging=false, W=0;
+      function onDown(e){
+        dragging=true; allowClick=true;
+        startX=e.clientX; dx=0; W=slider.clientWidth;
+        track.style.transition='none';
+      }
+      function onMove(e){
+        if(!dragging) return;
+        dx = e.clientX - startX;
+        if (Math.abs(dx) > 8) allowClick = false;
+        track.style.transform = `translate3d(${-index*W + dx}px,0,0)`;
+      }
+      function onUp(){
+        if(!dragging) return;
+        dragging=false;
+        track.style.transition='transform 420ms cubic-bezier(.2,.7,.2,1)';
+        if (Math.abs(dx) > W * 0.15) { dx < 0 ? next() : prev(); } else { update(); }
+      }
+
+      // بدون setPointerCapture عشان السكرول يفضل شغال
+      slider.addEventListener('pointerdown', e => { onDown(e); });
+      slider.addEventListener('pointermove',  onMove);
+      slider.addEventListener('pointerup',    onUp);
+      slider.addEventListener('pointercancel',onUp);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft')  prev();
+        if (e.key === 'ArrowRight') next();
+      });
+
+      update();
+    })();
+  </script>
+</body>
+</html>
